@@ -28,6 +28,7 @@ h2{font-size:17px;margin:0 0 12px}.items{display:grid;gap:10px}.item{display:fle
   <div class="brand"><div class="logo" aria-hidden="true">🛡️</div><div><b>AVA <em>SECURITY</em></b><div class="sub">Twoja polskojęzyczna asystentka</div></div></div>
   <span class="version">3.0 · TEST AI</span>
 </header>
+<nav aria-label="Wersje AVA" style="padding:12px 0"><a style="color:#8fd9ff" href="./">Strona główna</a> · <a style="color:#8fd9ff" href="./dolacz.html">Dołącz do projektu</a></nav>
 <div class="layout">
   <div class="column">
     <section class="portrait" id="portrait" aria-label="Portret AVA">
@@ -100,12 +101,13 @@ const $=id=>document.getElementById(id);
 const portrait=$('portrait'), status=$('status'), chat=$('chat');
 let recognition=null, isListening=false, isSpeaking=false, speakId=0;
 let aiMessages=[],requestBusy=false;
-$('serverURL').value=localStorage.getItem('ava-worker-url')||'';
+try { $('serverURL').value=localStorage.getItem('ava-worker-url')||''; } catch {}
 $('serverURL').addEventListener('change',()=>{
  const u=$('serverURL').value.trim();
- if(/^https:\/\/[a-z0-9.-]+\.workers\.dev\/?$/i.test(u))localStorage.setItem('ava-worker-url',u.replace(/\/$/,''));
+ try { const safe=validWorkerUrl(u); if(safe)localStorage.setItem('ava-worker-url',safe); else localStorage.removeItem('ava-worker-url'); } catch {}
 });
 $('aiMode').addEventListener('change',()=>{
+ if(requestBusy){$('aiMode').checked=!$('aiMode').checked;return;}
  aiMessages=[];
  $('aiStatus').textContent=$('aiMode').checked?'Tryb AI włączony: wymagany prywatny serwer i hasło dostępu.':'Tryb Demo aktywny — bez opłat API.';
  if($('aiMode').checked)$('config').open=true;
@@ -114,7 +116,7 @@ $('generateToken').addEventListener('click',()=>{
  if(!window.crypto||!crypto.getRandomValues){$('aiStatus').textContent='Nie można wygenerować bezpiecznego klucza w tej przeglądarce.';return;}
  const b=new Uint8Array(32);crypto.getRandomValues(b);
  const v=Array.from(b).map(x=>x.toString(16).padStart(2,'0')).join('');
- $('accessToken').type='text';$('accessToken').value=v;
+ $('accessToken').type='password';$('accessToken').value=v;
  $('aiStatus').textContent='Silny klucz utworzony lokalnie. Zapisz go bezpiecznie i dodaj do Cloudflare jako Secret AVA_ACCESS_TOKEN.';
 });
 $('copyToken').addEventListener('click',async()=>{
@@ -132,7 +134,8 @@ async function askAI(value){
  const token=$('accessToken').value.trim();
  if(!url||token.length<32){$('aiStatus').textContent='Wprowadź adres serwera workers.dev i prywatny klucz AVA (minimum 32 znaki).';$('config').open=true;return;}
  requestBusy=true;$('aiStatus').textContent='AVA analizuje pytanie…';setState('Myślę');
- aiMessages.push({role:'user',content:value.slice(0,500)});aiMessages=aiMessages.slice(-8);
+ const previous=aiMessages.slice();
+ aiMessages.push({role:'user',content:value.slice(0,500)});aiMessages=aiMessages.slice(-7);
  try{
   const c=new AbortController();const t=setTimeout(()=>c.abort(),25000);
   let response;
@@ -142,7 +145,7 @@ async function askAI(value){
   if(!json.reply||typeof json.reply!=='string')throw new Error('Brak odpowiedzi AI.');
   aiMessages.push({role:'assistant',content:json.reply.slice(0,1400)});
   addMessage(json.reply);$('aiStatus').textContent='Tryb AI aktywny — odpowiedź z modelu.';speak(json.reply);
- }catch(e){aiMessages.pop();let msg=e.name==='AbortError'?'Przekroczono czas odpowiedzi serwera.':String(e.message||e);
+ }catch(e){aiMessages=previous;let msg=e.name==='AbortError'?'Przekroczono czas odpowiedzi serwera.':String(e.message||e);
   addMessage('Nie udało się połączyć z AI: '+msg+'. W trybie Demo nadal możesz pytać o bezpieczeństwo.');$('aiStatus').textContent='Problem z połączeniem AI: '+msg;
   setState('AVA jest gotowa');
  }finally{requestBusy=false;}
@@ -171,7 +174,7 @@ function answer(query){const t=query.toLowerCase().normalize('NFKC');
  return 'Jeszcze uczę się nowych tematów jako wersja demonstracyjna. Mogę pomóc z iPhonem, Gmailem, hasłami, kopiami zapasowymi i phishingiem. Pełne AI podłączymy osobno, bez udostępniania klucza w kodzie strony.';
 }
 function submit(q){const value=(q||'').trim();if(!value||requestBusy)return;addMessage(value,true);if($('aiMode').checked){askAI(value);return;}const reply=answer(value);addMessage(reply,false);speak(reply)}
-$('form').addEventListener('submit',e=>{e.preventDefault();submit($('message').value);$('message').value=''});
+$('form').addEventListener('submit',e=>{e.preventDefault();if(requestBusy)return;submit($('message').value);$('message').value=''});
 document.querySelectorAll('[data-question]').forEach(el=>el.addEventListener('click',()=>submit(el.dataset.question)));
 $('hello').addEventListener('click',()=>speak('Cześć! Jestem AVA. Witaj w wersji drugiej naszego centrum bezpieczeństwa. Miło mi z Tobą rozmawiać!'));
 $('stop').addEventListener('click',stopVoice);
